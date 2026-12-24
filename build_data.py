@@ -20,11 +20,17 @@ for _,r in reg.iterrows():
  if len(matches)==1: ids[r.identifier]=matches[0]
 print('smart',len(s),s.ID.nunique(),s.Team.unique()); print('duplicates',s.duplicated(['Season','ID','Team']).sum())
 # Match-level conventional stats, excluding super overs. Source dates identify IPL calendar season.
-rows=[]; missing=collections.Counter()
+rows=[]; appearances=[]; missing=collections.Counter()
 with zipfile.ZipFile(ROOT/'ipl_json.zip') as z:
  for f in z.namelist():
   if not f.endswith('.json'):continue
+  if Path(f).stem=='1473495':continue # Official IPL expunged this abandoned/replayed match
   d=json.loads(z.read(f)); info=d['info']; year=int(info['dates'][0][:4]); registry=info['registry']['people']; match=Path(f).stem; stage=info.get('event',{}).get('stage','League');
+  if any(inn.get('overs') for inn in d['innings'] if not inn.get('super_over')):
+   for team,names in info['players'].items():
+    for name in names:
+     pid=ids.get(registry.get(name))
+     if pid is not None: appearances.append(dict(Season=year,ID=pid,Team=teams[team],Match=match,Date=info['dates'][0],Venue=info['venue'],Opposition=teams[next(t for t in info['teams'] if t!=team)],Stage=stage))
   for i,inn in enumerate(d['innings']):
    if inn.get('super_over'):continue
    bat=teams[inn['team']]; bowl=teams[next(t for t in info['teams'] if t!=inn['team'])]; bstats={}; wstats={};
@@ -50,6 +56,7 @@ with zipfile.ZipFile(ROOT/'ipl_json.zip') as z:
      else:
       w=v['Wickets'];v.update({'Bowling Innings':1,'3W':int(w==3),'4W':int(w==4),'5W':int(w>=5),'BBI W':w,'BBI R':v['Runs Conceded']})
      rows.append(dict(Season=year,ID=pid,Team=team,Match=match,Date=info['dates'][0],Venue=info['venue'],Opposition=opp,Stage=stage,Innings=i+1,**v))
+pd.DataFrame(appearances).drop_duplicates().to_csv(OUT/'appearances.csv.gz',index=False,compression='gzip')
 print('unmapped',missing)
 m=pd.DataFrame(rows); keys=['Season','ID','Team']; meta=keys+['Match','Date','Venue','Opposition','Stage','Innings']; numeric=[c for c in m if c not in meta]; m[numeric]=m[numeric].fillna(0).astype(int); m.to_csv(OUT/'match_stats.csv.gz',index=False,compression='gzip')
 # Keep count statistics additive; highest score and best bowling aggregate separately.
@@ -58,4 +65,7 @@ for left,right in [('runs','Runs'),('wickets','Wickets'),('battedInnings','Batti
  diff=merged[merged[left].fillna(0)!=merged[right].fillna(0)]; print(left,'diff',len(diff), 'abs', (merged[left].fillna(0)-merged[right].fillna(0)).abs().sum()); print(diff[['Season','Player','Team',left,right]].head(12).to_string(index=False))
 inactive=(merged._merge=='left_only') & (merged.battedInnings.fillna(0)==0) & (merged.bowledInnings.fillna(0)==0); merged.loc[inactive,add+['HS']]=0
 merged['Conventional coverage']=np.where((merged._merge=='both')|inactive,np.where((merged.runs.fillna(0)==merged.Runs.fillna(0))&(merged.wickets.fillna(0)==merged.Wickets.fillna(0))&(merged.battedInnings.fillna(0)==merged['Batting Innings'].fillna(0))&(merged.bowledInnings.fillna(0)==merged['Bowling Innings'].fillna(0)),'Matched totals','Source discrepancy'),'No matched balls');
+merged['Audit note']=''
+for (yr,name),note in {(2026,'Rashid Khan'):'Official IPL confirms 21 wickets (API export: 20). Conventional figures retained.',(2026,'Suryakumar Yadav'):'Official IPL confirms 270 runs (API export: 269). Conventional figures retained.',(2016,'Saurabh Tiwary'):'API reports 8 innings; Cricsheet records 7 with 170 runs and 7 dismissals. Eighth innings not established.'}.items():
+ merged.loc[(merged.Season==yr)&(merged.Player==name),'Audit note']=note
 merged.drop(columns='_merge').to_csv(OUT/'season_stats.csv',index=False); print(merged['Conventional coverage'].value_counts()); print('match only',len(a.merge(s[keys],on=keys,how='left',indicator=True).query('_merge=="left_only"')))

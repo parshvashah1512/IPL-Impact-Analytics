@@ -11,7 +11,7 @@ def load():return pd.read_csv(ROOT/'season_stats.csv')
 def div(a,b):return a.div(b.replace(0,np.nan))
 def aggregate(d,by_season=False):
     keys=['ID']+(['Season'] if by_season else [])
-    if d.empty:return pd.DataFrame(columns=list(dict.fromkeys(BAT+BOWL+OVERALL)))
+    if d.empty:return pd.DataFrame({c:pd.Series(dtype='object' if c in ['Player','Team','Season','HS','BBI','Overs'] else 'float64') for c in dict.fromkeys(BAT+BOWL+OVERALL)})
     g=d.groupby(keys,dropna=False)
     t=g[SUM_COLS].sum(min_count=1)
     t['Player']=g.Player.last();t['Team']=g.Team.agg(lambda s:', '.join(sorted(set(s))))
@@ -34,3 +34,48 @@ def aggregate(d,by_season=False):
     valid=t['Source discrepancies']==0
     t['Batting Impact/Ball']=div(t['Batting Impact'],t['Balls Faced']).where(valid);t['Bowling Impact/Over']=(6*div(t['Bowling Impact'],t['Balls Bowled'])).where(valid)
     return t
+
+# Additional conventional ratios use summed numerators, never means of rates.
+EXTRA_BAT=['Runs/Match','Runs/Innings','Boundary Runs %','50+ Scores','50+ Conversion %']
+EXTRA_BOWL=['Wickets/Match','Wickets/Innings','Runs per Legal Ball','4+ Wicket Hauls']
+
+def enrich(t):
+    if t.empty:
+        for c in EXTRA_BAT+EXTRA_BOWL:t[c]=pd.Series(dtype=float)
+        return t
+    t=t.copy()
+    t['Runs/Match']=div(t.Runs,t.Matches)
+    t['Runs/Innings']=div(t.Runs,t['Batting Innings'])
+    t['Boundary Runs %']=100*div(4*t['4s']+6*t['6s'],t.Runs)
+    t['50+ Scores']=t['50s']+t['100s']
+    t['50+ Conversion %']=100*div(t['100s'],t['50+ Scores'])
+    t['Wickets/Match']=div(t.Wickets,t.Matches)
+    t['Wickets/Innings']=div(t.Wickets,t['Bowling Innings'])
+    t['Runs per Legal Ball']=div(t['Runs Conceded'],t['Balls Bowled'])
+    t['4+ Wicket Hauls']=t['4W']+t['5W']
+    return t
+
+CONV_BAT=[c for c in BAT if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]+EXTRA_BAT
+CONV_BOWL=[c for c in BOWL if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]+EXTRA_BOWL
+
+def load_matches():
+    return (pd.read_csv(ROOT/'match_stats.csv.gz'),pd.read_csv(ROOT/'appearances.csv.gz'))
+
+def conventional_aggregate(m, appearances, season, by_season=False):
+    keys=['Season','ID','Team']
+    # Retain appearances even when the player did not bat or bowl.
+    a=appearances.groupby(keys).Match.nunique().rename('matches').reset_index()
+    count=[c for c in SUM_COLS if c in m]
+    g=m.groupby(keys)
+    v=g[count].sum().join(g.HS.max())
+    best=m[m['Bowling Innings']>0].sort_values(['BBI W','BBI R'],ascending=[False,True]).drop_duplicates(keys).set_index(keys)
+    v=v.join(best[['BBI W','BBI R']]).reset_index()
+    a=a.merge(v,on=keys,how='outer')
+    names=season.sort_values('Season').drop_duplicates('ID',keep='last')[['ID','Player']]
+    a=a.merge(names,on='ID',how='left')
+    a['Player']=a.Player.fillna(a.ID.astype(str))
+    a[count+['HS']]=a[count+['HS']].fillna(0)
+    for c in SUM_COLS:
+        if c not in a:a[c]=np.nan
+    a['Conventional coverage']='Matched totals'
+    return enrich(aggregate(a,by_season))
