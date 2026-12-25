@@ -1,4 +1,4 @@
-# IPL Impact Analytics V6 — self-contained application
+# IPL Impact Analytics V7 — self-contained application
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -7,10 +7,28 @@ SUM_COLS=['matches','runs','wickets','battedInnings','bowledInnings','smartRuns'
 RENAME={'matches':'Matches','runs':'ESPN Runs','wickets':'ESPN Wickets','battedInnings':'ESPN Batting Innings','bowledInnings':'ESPN Bowling Innings','smartRuns':'Smart Runs','smartWickets':'Smart Wickets','battingImpact':'Batting Impact','bowlingImpact':'Bowling Impact','totalImpact':'Total Impact'}
 BAT=['Player','Team','Season','Matches','Batting Innings','Runs','Balls Faced','Dismissals','Average','Strike Rate','Balls per Boundary','Smart Runs','Batting Impact','Batting Impact/Innings','Batting Impact/100B']
 BAT_LABELS={'Batting Innings':'Innings','Balls Faced':'Balls','Balls per Boundary':'Balls/Boundary','Batting Impact/Innings':'Impact/Innings','Batting Impact/100B':'Impact/100 Balls'}
-BOWL=['Player','Team','Season','Matches','Bowling Innings','Overs','Balls Bowled','Runs Conceded','Wickets','Bowling Average','Bowling SR','Economy','BBI','Smart Wickets','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings']
+BOWL=['Player','Team','Season','Matches','Bowling Innings','Balls Bowled','Runs Conceded','Wickets','Bowling Average','Bowling SR','Economy','Smart Wickets','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B']
+BOWL_LABELS={'Bowling Innings':'Innings','Balls Bowled':'Balls','Bowling Average':'Average','Bowling SR':'Strike Rate','Bowling Impact/Innings':'Impact/Innings','Bowling Impact/100B':'Impact/100 Balls'}
 OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings','Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy','Smart Runs','Smart Wickets','Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+TIWARY_SCORECARD = 'https://www.cricbuzz.com/live-cricket-scorecard/16410/srh-vs-rps-22nd-match-indian-premier-league-2016'
+
+def reconcile_season(d):
+    d=d.copy()
+    if 'Audit note' not in d: d['Audit note']=''
+    d['Audit note']=d['Audit note'].fillna('').astype(str)
+    # The April 26, 2016 scorecard lists Tiwary as 0* (0 balls), after Dhoni
+    # fell on the final recorded delivery. No run/ball/dismissal changes.
+    mask=(d.Season.eq(2016)&d.ID.eq(35390)&d.Team.eq('RPS')&
+          d['Batting Innings'].eq(7)&d.battedInnings.eq(8)&d.Runs.eq(170)&
+          d['Balls Faced'].eq(141)&d.Dismissals.eq(7))
+    d.loc[mask,'Batting Innings']=8
+    d.loc[mask,'Not Outs']=1
+    d.loc[mask,'Conventional coverage']='Matched totals'
+    d.loc[mask,'Audit note']='Scorecard correction: 0 not out (0 balls), 26 April 2016 vs SRH; eight innings, seven dismissals.'
+    return d
+
 def load():
-    d=pd.read_csv(ROOT/'season_stats.csv')
+    d=reconcile_season(pd.read_csv(ROOT/'season_stats.csv'))
     duplicate_names=d.groupby('Player').ID.nunique()
     mask=d.Player.isin(duplicate_names[duplicate_names>1].index)
     d.loc[mask,'Player']=d.loc[mask,'Player']+' ('+d.loc[mask,'ID'].astype(str)+')'
@@ -36,11 +54,15 @@ def aggregate(d,by_season=False):
     t['Overs']=t['Balls Bowled'].fillna(0).astype(int).map(lambda n:f'{n//6}.{n%6}');t['BBI']=t.apply(lambda r:f"{int(r['BBI W'])}/{int(r['BBI R'])}" if pd.notna(r['BBI W']) else '—',axis=1)
     t['Smart Runs/Actual Runs']=div(t['Smart Runs'],t['ESPN Runs']);t['Smart Wickets/Actual Wickets']=div(t['Smart Wickets'],t['ESPN Wickets'])
     t['Batting Impact/Innings']=div(t['Batting Impact'],t['ESPN Batting Innings']);t['Bowling Impact/Innings']=div(t['Bowling Impact'],t['ESPN Bowling Innings'])
-    # Cross-source denominator valid only when totals agree; no invented rate for discrepant rows.
-    valid=t['Source discrepancies']==0
-    t['Batting Impact/100B']=(100*div(t['Batting Impact'],t['Balls Faced'])).where(valid)
-    t['Bowling Impact/100B']=(100*div(t['Bowling Impact'],t['Balls Bowled'])).where(valid)
-    t['Total Impact/100B']=(100*div(t['Total Impact'],t['Balls Faced'].fillna(0)+t['Balls Bowled'].fillna(0))).where(valid)
+    # Check each discipline separately: a bowling discrepancy should not hide a valid batting rate.
+    bat_bad=(d['runs'].fillna(0).ne(d['Runs'].fillna(0))|d['battedInnings'].fillna(0).ne(d['Batting Innings'].fillna(0)))
+    bowl_bad=(d['wickets'].fillna(0).ne(d['Wickets'].fillna(0))|d['bowledInnings'].fillna(0).ne(d['Bowling Innings'].fillna(0)))
+    flags=d[keys].assign(bat_bad=bat_bad,bowl_bad=bowl_bad).groupby(keys,dropna=False)[['bat_bad','bowl_bad']].any().reset_index()
+    t=t.merge(flags,on=keys,how='left',validate='one_to_one')
+    t['Batting Impact/100B']=(100*div(t['Batting Impact'],t['Balls Faced'])).where(~t.bat_bad)
+    t['Bowling Impact/100B']=(100*div(t['Bowling Impact'],t['Balls Bowled'])).where(~t.bowl_bad)
+    t['Total Impact/100B']=(100*div(t['Total Impact'],t['Balls Faced'].fillna(0)+t['Balls Bowled'].fillna(0))).where(~(t.bat_bad|t.bowl_bad))
+    t=t.drop(columns=['bat_bad','bowl_bad'])
     t['Total Impact/Innings']=div(t['Total Impact'],t['ESPN Batting Innings'].fillna(0)+t['ESPN Bowling Innings'].fillna(0))
     return t
 
@@ -67,8 +89,21 @@ def enrich(t):
 CONV_BAT=[c for c in BAT if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]
 CONV_BOWL=[c for c in BOWL if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]
 
+def reconcile_matches(m, ap):
+    # Idempotent patch for the scorecard-only batting appearance.
+    exists=m.ID.eq(35390)&m.Match.eq(980943)&m['Batting Innings'].gt(0)
+    appearance=ap[ap.ID.eq(35390)&ap.Match.eq(980943)&ap.Season.eq(2016)&ap.Team.eq('RPS')]
+    if not exists.any() and len(appearance)==1:
+        row={c:0 for c in m.columns}
+        row.update(appearance.iloc[0].to_dict())
+        row.update({'Innings':2,'Batting Innings':1,'Not Outs':1})
+        m=pd.concat([m,pd.DataFrame([row],columns=m.columns)],ignore_index=True)
+    return m
+
 def load_matches():
-    return (pd.read_csv(ROOT/'match_stats.csv.gz'),pd.read_csv(ROOT/'appearances.csv.gz'))
+    m=pd.read_csv(ROOT/'match_stats.csv.gz')
+    ap=pd.read_csv(ROOT/'appearances.csv.gz')
+    return reconcile_matches(m,ap),ap
 
 def conventional_aggregate(m, appearances, season, by_season=False):
     keys=['Season','ID','Team']
@@ -94,7 +129,7 @@ import streamlit as st
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
-st.caption('Version 6 · Updated batting leaderboard')
+st.caption('Version 7 · Updated batting & bowling leaderboards')
 st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
@@ -178,7 +213,7 @@ a=a[a.Matches>=minimum]
 
 RATE_COLS={'Average','Strike Rate','Bowling Average','Bowling SR','Economy','Balls per Boundary'}
 LOWER={'Bowling Average','Bowling SR','Economy','Balls per Boundary'}
-LABELS={'Batting Innings':'Innings','Bowling Innings':'Innings','Bowling Average':'Average','Bowling SR':'Strike Rate','HS':'Highest Score','BBI':'Best Bowling'}
+LABELS=BOWL_LABELS
 def show_table(q,kind,key,download=True):
     # Rename the actual frame, so browser, CSV, and table schema agree.
     labels=BAT_LABELS if kind=='Batting' else LABELS if kind=='Bowling' else {}
@@ -247,11 +282,12 @@ with comparison:
 with method:
     st.markdown('''**Sources:** ESPNcricinfo Smart Stats (supplied API export); [Cricsheet](https://cricsheet.org/) and its [Register](https://cricsheet.org/register/). Contains information from Cricsheet made available under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).
 
-**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates are blank for selections with unresolved source discrepancies or zero balls. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
+**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates are blank when the corresponding discipline has an unresolved source discrepancy or zero balls. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
 
 **Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. The match explorer uses recorded appearances; season view uses API match counts. Match-level Smart Stats are not available. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
     bad=d[d['Conventional coverage']!='Matched totals']
     st.subheader('Source audit')
     st.caption(f'{len(bad)} unresolved player-season differences; official Smart Stats remain unchanged.')
     st.dataframe(bad[['Season','Player','Team','Audit note']],hide_index=True,use_container_width=True)
+    st.markdown('**Resolved in V7:** Saurabh Tiwary (2016) batted eight innings, including [0 not out from zero balls against SRH on April 26, 2016]('+TIWARY_SCORECARD+'). The missing batting appearance is now included in both data views. The official IPL conventional totals for [Rashid Khan](https://www.iplt20.com/players/a724ac97-f4c9-4964-9846-c71d606fea0e/rashid-khan/stats) (21 wickets in 2026) and [Suryakumar Yadav](https://www.iplt20.com/players/43655c81-eccb-4b7b-9f30-93d3ec933619/suryakumar-yadav/stats) (270 runs in 2026) agree with Cricsheet. Their archived API totals differ; no Smart Stats or Impact values have been fabricated or changed.')
     st.caption('Shubham Dubey (2025): the match appearance archive counts nine matches; the API counts eight. The two views use their respective source counts.')
