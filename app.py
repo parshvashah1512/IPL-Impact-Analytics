@@ -217,7 +217,12 @@ elif page=='Player Comparison':
         show_table(history[['Season']+columns].sort_values(['Player','Season']),'Overall','seasoncomparison',False)
     else:st.info('Select players to compare.')
 if page == 'Data & Methodology':
-    st.markdown("""### ESPN Impact Metrics
+    st.markdown("""### Data Sources
+
+- **Conventional Stats:** Data derived from [Cricsheet](https://cricsheet.org/) ([ODC-BY 1.0](https://opendatacommons.org/licenses/by/1-0/)). Player identifiers from the [Cricsheet Register](https://cricsheet.org/register/).
+- **Impact & Smart Stats:** ESPNcricinfo (supplied API export).
+
+### ESPN Impact Metrics
 
 ESPN Smart Stats evaluate performances in context, accounting for match pressure, opposition quality and playing conditions. Higher Smart Stats and Impact values generally indicate more valuable contributions.
 
@@ -243,4 +248,5 @@ ESPN Smart Stats evaluate performances in context, accounting for match pressure
 Per-innings and per-100-ball figures are derived metrics, not official ESPN Smart Stats. For multiple seasons, rates are calculated from combined totals rather than averaging season rates. Rates with zero or unavailable denominators are left blank. Negative Impact values are retained.
 """)
 
-st.caption('Contains modified statistics derived from [Cricsheet](https://cricsheet.org/) under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).')
+
+    st.caption('Data note: Conventional totals and ball counts use the corrected Cricsheet data. Two 2026 API totals differ from official IPL totals (Suryakumar Yadav: 269 vs 270 runs; Rashid Khan: 20 vs 21 wickets). Original ESPNcricinfo Smart Stats and Impact figures are unchanged. Public redistribution of Smart Stats requires appropriate permission.')
