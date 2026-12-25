@@ -1,4 +1,4 @@
-# IPL Impact Analytics V9 — self-contained application
+# IPL Impact Analytics V11 — self-contained application
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -10,6 +10,10 @@ BAT_LABELS={'Batting Innings':'Innings','Balls Faced':'Balls','Balls per Boundar
 BOWL=['Player','Team','Season','Matches','Bowling Innings','Balls Bowled','Runs Conceded','Wickets','Bowling Average','Bowling SR','Economy','Smart Wickets','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B']
 BOWL_LABELS={'Bowling Innings':'Innings','Balls Bowled':'Balls','Bowling Average':'Average','Bowling SR':'Strike Rate','Bowling Impact/Innings':'Impact/Innings','Bowling Impact/100B':'Impact/100 Balls'}
 OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings','Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy','Smart Runs','Smart Wickets','Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+# Display-only schemas: conventional inputs remain available for calculations and filters.
+IMPACT_BAT=['Player','Team','Season','Matches','Batting Innings','Smart Runs','Batting Impact','Batting Impact/Innings','Batting Impact/100B']
+IMPACT_BOWL=['Player','Team','Season','Matches','Bowling Innings','Smart Wickets','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B']
+IMPACT_OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings','Smart Runs','Smart Wickets','Batting Impact','Batting Impact/Innings','Batting Impact/100B','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B','Total Impact']
 TIWARY_SCORECARD = 'https://www.cricbuzz.com/live-cricket-scorecard/16410/srh-vs-rps-22nd-match-indian-premier-league-2016'
 
 def reconcile_season(d):
@@ -100,7 +104,7 @@ import streamlit as st
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
-st.caption('Version 10 · Simplified methodology')
+st.caption('Version 11 · Dedicated ESPN Impact view')
 st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
@@ -161,7 +165,7 @@ LOWER={'Bowling Average','Bowling SR','Economy','Balls per Boundary'}
 LABELS=BOWL_LABELS
 def show_table(q,kind,key,download=True):
     # Rename the actual frame, so browser, CSV, and table schema agree.
-    labels=BAT_LABELS if kind=='Batting' else LABELS if kind=='Bowling' else {}
+    labels=BAT_LABELS if kind=='Batting' else LABELS if kind=='Bowling' else {'Batting Impact/100B':'Batting Impact/100 Balls','Bowling Impact/100B':'Bowling Impact/100 Balls'}
     display=q.rename(columns=labels)
     cfg={}
     for col in q:
@@ -189,12 +193,12 @@ def leaderboard(kind,columns,default):
 
 if page=='Batting':
     st.subheader('Batting leaderboard')
-    leaderboard('Batting',CONV_BAT if conventional else BAT,'Runs' if conventional else 'Batting Impact')
+    leaderboard('Batting',CONV_BAT if conventional else IMPACT_BAT,'Runs' if conventional else 'Batting Impact')
 elif page=='Bowling':
     st.subheader('Bowling leaderboard')
-    leaderboard('Bowling',CONV_BOWL if conventional else BOWL,'Wickets' if conventional else 'Bowling Impact')
+    leaderboard('Bowling',CONV_BOWL if conventional else IMPACT_BOWL,'Wickets' if conventional else 'Bowling Impact')
 elif page=='Overall Impact':
-    leaderboard('Overall',OVERALL,'Total Impact')
+    leaderboard('Overall',IMPACT_OVERALL,'Total Impact')
 elif page=='Player Comparison':
     options=sorted(a.Player.unique())
     names=st.multiselect('Compare players',options,default=[p for p in players if p in options],key=mode+'compare')
@@ -202,13 +206,13 @@ elif page=='Player Comparison':
         selected=d.loc[d.Player.isin(names),'ID']
         history=qualified(get_aggregate(True,selected)); career=qualified(get_aggregate(False,selected))
         metrics=['Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy']
-        if not conventional:metrics+=['Smart Runs','Smart Wickets','Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+        if not conventional:metrics=[c for c in IMPACT_OVERALL if c not in ('Player','Team','Season')]
         metric=st.selectbox('Metric',metrics,index=0 if conventional else metrics.index('Total Impact'),key=mode+'metric')
         if not history.empty:
             chart=history.pivot_table(index='Season',columns='Player',values=metric)
             if not chart.empty:st.line_chart(chart)
         columns=['Player','Matches','Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy']
-        if not conventional:columns+=['Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+        if not conventional:columns=[c for c in IMPACT_OVERALL if c!='Season']
         st.subheader('Combined selected seasons')
         show_table(career[columns],'Overall','careercomparison',False)
         st.subheader('Season by season')
@@ -217,7 +221,7 @@ elif page=='Player Comparison':
 if page == 'Data & Methodology':
     st.markdown('''**Sources:** ESPNcricinfo Smart Stats (supplied API export); [Cricsheet](https://cricsheet.org/) and its [Register](https://cricsheet.org/register/). Contains information from Cricsheet made available under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).
 
-**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates use independently verified ball counts for the two audited 2026 exceptions (Rashid Khan and Suryakumar Yadav). Other unverified discrepancies remain ineligible. A zero-ball denominator is undefined and displayed as blank; it is not a data error. No missing Impact totals are replaced with invented values. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
+**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Total Impact is displayed without a combined batting-and-bowling rate. Per-100-ball rates use independently verified ball counts for the two audited 2026 exceptions (Rashid Khan and Suryakumar Yadav). Other unverified discrepancies remain ineligible. A zero-ball denominator is undefined and displayed as blank; it is not a data error. No missing Impact totals are replaced with invented values. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
 
-**Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. Both data views use the same season-level merged dataset and API match counts. Conventional Stats hides Smart Stats and Impact columns; ESPN Impact shows them alongside conventional statistics. Match-level filters are not offered. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
+**Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. Both data views use the same season-level merged dataset and API match counts. Conventional Stats displays traditional performance statistics; ESPN Impact displays matches, innings, Smart Runs/Wickets and Impact only. Conventional runs, wickets and balls remain available internally for thresholds and rate calculations. Match-level filters are not offered. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
     st.caption('Data note: The missing 2016 Tiwary innings was corrected from the scorecard. Two archived 2026 API totals differ from official IPL totals (Suryakumar Yadav: 269 vs 270 runs; Rashid Khan: 20 vs 21 wickets). Conventional statistics use the corrected totals; Impact rates use verified ball counts. Original Smart Stats remain unchanged. Both views use API match counts, including Shubham Dubey (2025: eight API matches versus nine archived appearances).')
