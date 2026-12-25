@@ -100,7 +100,7 @@ import streamlit as st
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
-st.caption('Version 9 · Simplified filters')
+st.caption('Version 10 · Simplified methodology')
 st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
@@ -220,10 +220,4 @@ if page == 'Data & Methodology':
 **Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates use independently verified ball counts for the two audited 2026 exceptions (Rashid Khan and Suryakumar Yadav). Other unverified discrepancies remain ineligible. A zero-ball denominator is undefined and displayed as blank; it is not a data error. No missing Impact totals are replaced with invented values. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
 
 **Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. Both data views use the same season-level merged dataset and API match counts. Conventional Stats hides Smart Stats and Impact columns; ESPN Impact shows them alongside conventional statistics. Match-level filters are not offered. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
-    bad=d[d['Conventional coverage']!='Matched totals']
-    st.subheader('Source audit')
-    rashid,surya=verified_ball_exceptions(d)
-    st.caption(f'{len(bad)} source-total differences remain; {int((rashid|surya).sum())} have independently verified ball counts and do not suppress Impact rates. Official Smart Stats remain unchanged.')
-    st.dataframe(bad[['Season','Player','Team','Audit note']],hide_index=True,use_container_width=True)
-    st.markdown('**Resolved in V7:** Saurabh Tiwary (2016) batted eight innings, including [0 not out from zero balls against SRH on April 26, 2016]('+TIWARY_SCORECARD+'). The missing batting appearance is included in the season data used by both views. The official IPL conventional totals for [Rashid Khan](https://www.iplt20.com/players/a724ac97-f4c9-4964-9846-c71d606fea0e/rashid-khan/stats) (21 wickets in 2026) and [Suryakumar Yadav](https://www.iplt20.com/players/43655c81-eccb-4b7b-9f30-93d3ec933619/suryakumar-yadav/stats) (270 runs in 2026) agree with Cricsheet. Their archived API totals differ. [Rashid’s 341 legal balls](https://www.cricbuzz.com/cricket-series/9241/indian-premier-league-2026/stats?matchFormat=3&seasonSeriesId=9241&statsType=mostWickets) and [Suryakumar’s 183 balls faced](https://www.cricbuzz.com/player-match-performance/match/151845/player/7915/batting?inningsId=1) are independently confirmed, so their Impact/100 Balls and career rates are now shown. No Smart Stats or Impact values have been fabricated or changed.')
-    st.caption('Shubham Dubey (2025): the match appearance archive counts nine matches; the API counts eight. Both views use the API match count; the archive appearance count remains a documented difference.')
+    st.caption('Data note: The missing 2016 Tiwary innings was corrected from the scorecard. Two archived 2026 API totals differ from official IPL totals (Suryakumar Yadav: 269 vs 270 runs; Rashid Khan: 20 vs 21 wickets). Conventional statistics use the corrected totals; Impact rates use verified ball counts. Original Smart Stats remain unchanged. Both views use API match counts, including Shubham Dubey (2025: eight API matches versus nine archived appearances).')
