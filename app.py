@@ -1,4 +1,4 @@
-# IPL Impact Analytics V8 — self-contained application
+# IPL Impact Analytics V9 — self-contained application
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -85,79 +85,27 @@ def aggregate(d,by_season=False):
     t['Total Impact/Innings']=div(t['Total Impact'],t['ESPN Batting Innings'].fillna(0)+t['ESPN Bowling Innings'].fillna(0))
     return t
 
-# Additional conventional ratios use summed numerators, never means of rates.
-EXTRA_BAT=['Runs/Match','Runs/Innings','Boundary Runs %','50+ Scores','50+ Conversion %']
-EXTRA_BOWL=['Wickets/Match','Wickets/Innings','Runs per Legal Ball','4+ Wicket Hauls']
-
-def enrich(t):
-    if t.empty:
-        for c in EXTRA_BAT+EXTRA_BOWL:t[c]=pd.Series(dtype=float)
-        return t
-    t=t.copy()
-    t['Runs/Match']=div(t.Runs,t.Matches)
-    t['Runs/Innings']=div(t.Runs,t['Batting Innings'])
-    t['Boundary Runs %']=100*div(4*t['4s']+6*t['6s'],t.Runs)
-    t['50+ Scores']=t['50s']+t['100s']
-    t['50+ Conversion %']=100*div(t['100s'],t['50+ Scores'])
-    t['Wickets/Match']=div(t.Wickets,t.Matches)
-    t['Wickets/Innings']=div(t.Wickets,t['Bowling Innings'])
-    t['Runs per Legal Ball']=div(t['Runs Conceded'],t['Balls Bowled'])
-    t['4+ Wicket Hauls']=t['4W']+t['5W']
-    return t
-
 CONV_BAT=[c for c in BAT if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]
 CONV_BOWL=[c for c in BOWL if not any(x in c for x in ('Smart','Impact','ESPN','discrepancies'))]
 
-def reconcile_matches(m, ap):
-    # Idempotent patch for the scorecard-only batting appearance.
-    exists=m.ID.eq(35390)&m.Match.eq(980943)&m['Batting Innings'].gt(0)
-    appearance=ap[ap.ID.eq(35390)&ap.Match.eq(980943)&ap.Season.eq(2016)&ap.Team.eq('RPS')]
-    if not exists.any() and len(appearance)==1:
-        row={c:0 for c in m.columns}
-        row.update(appearance.iloc[0].to_dict())
-        row.update({'Innings':2,'Batting Innings':1,'Not Outs':1})
-        m=pd.concat([m,pd.DataFrame([row],columns=m.columns)],ignore_index=True)
-    return m
-
-def load_matches():
-    m=pd.read_csv(ROOT/'match_stats.csv.gz')
-    ap=pd.read_csv(ROOT/'appearances.csv.gz')
-    return reconcile_matches(m,ap),ap
-
-def conventional_aggregate(m, appearances, season, by_season=False):
-    keys=['Season','ID','Team']
-    # Retain appearances even when the player did not bat or bowl.
-    a=appearances.groupby(keys).Match.nunique().rename('matches').reset_index()
-    count=[c for c in SUM_COLS if c in m]
-    g=m.groupby(keys)
-    v=g[count].sum().join(g.HS.max())
-    best=m[m['Bowling Innings']>0].sort_values(['BBI W','BBI R'],ascending=[False,True]).drop_duplicates(keys).set_index(keys)
-    v=v.join(best[['BBI W','BBI R']]).reset_index()
-    a=a.merge(v,on=keys,how='outer')
-    names=season.sort_values('Season').drop_duplicates('ID',keep='last')[['ID','Player']]
-    a=a.merge(names,on='ID',how='left')
-    a['Player']=a.Player.fillna(a.ID.astype(str))
-    a[count+['HS']]=a[count+['HS']].fillna(0)
-    for c in SUM_COLS:
-        if c not in a:a[c]=np.nan
-    a['Conventional coverage']='Matched totals'
-    return aggregate(a,by_season)
-
+def apply_thresholds(frame, kind, matches=0, innings=0, count=0, balls=0):
+    q=frame[frame.Matches>=matches]
+    if kind=='Batting':
+        return q[(q['Batting Innings']>0)&(q['Batting Innings']>=innings)&(q.Runs>=count)&(q['Balls Faced']>=balls)]
+    if kind=='Bowling':
+        return q[(q['Bowling Innings']>0)&(q['Bowling Innings']>=innings)&(q.Wickets>=count)&(q['Balls Bowled']>=balls)]
+    return q[((q['Batting Innings'].fillna(0)+q['Bowling Innings'].fillna(0))>=innings)&(q.Runs.fillna(0)>=count)&(q['Balls Faced'].fillna(0)>=balls)]
 
 import streamlit as st
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
-st.caption('Version 8 · Verified Impact rates')
+st.caption('Version 9 · Simplified filters')
 st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
 def season_data():
     return load()
-
-@st.cache_data
-def match_data():
-    return load_matches()
 
 try:
     d=season_data()
@@ -165,70 +113,48 @@ except (OSError, ValueError, KeyError) as e:
     st.error(f'Cannot load season_stats.csv: {e}. Upload the project files to the repository root.')
     st.stop()
 
-root=Path(__file__).parent
-has_matches=all((root/name).is_file() for name in ['match_stats.csv.gz','appearances.csv.gz'])
 with st.sidebar:
     st.header('Filters')
-    mode=st.radio('Data view',['Season & Career Impact']+(['Match-filtered Conventional Stats'] if has_matches else []))
+    mode=st.radio('Data View',['Conventional Stats','ESPN Impact'],index=1)
     by=st.radio('View',['Overall','By Season'])=='By Season'
-    years=st.multiselect('Season(s)', sorted(d.Season.unique(),reverse=True),placeholder='All seasons')
-    teams=st.multiselect('Team(s)', sorted(d.Team.unique()),placeholder='All teams')
+    st.subheader('Selections')
+    years=st.multiselect('Season(s)',sorted(d.Season.unique(),reverse=True),placeholder='All seasons')
+    teams=st.multiselect('Team(s)',sorted(d.Team.unique()),placeholder='All teams')
     players=st.multiselect('Player(s)',sorted(d.Player.unique()),placeholder='All players')
-    minimum=st.number_input('Minimum matches',min_value=0,value=0,step=1)
-    st.caption('Leave selections empty to include all.')
-    if not has_matches:
-        st.caption('Match explorer unavailable: upload both match_stats.csv.gz and appearances.csv.gz.')
 
-ids=d.loc[d.Player.isin(players),'ID']
-def common(frame):
-    if years: frame=frame[frame.Season.isin(years)]
-    if teams: frame=frame[frame.Team.isin(teams)]
-    if players: frame=frame[frame.ID.isin(ids)]
-    return frame
+conventional=mode=='Conventional Stats'
+sections=['Batting','Bowling']+([] if conventional else ['Overall Impact'])+['Player Comparison','Data & Methodology']
+# Keep the navigation stable when switching data views, even if Overall Impact disappears.
+if st.session_state.get('section') not in sections:
+    st.session_state['section']='Batting'
+page=st.radio('Section',sections,horizontal=True,key='section',label_visibility='collapsed')
+with st.sidebar:
+    st.subheader('Minimum Thresholds')
+    minimum=st.number_input('Minimum Matches',min_value=0,value=0,step=1,key='min_matches')
+    mi=st.number_input('Minimum Innings',min_value=0,value=0,step=1,key='min_innings_'+page)
+    if page=='Bowling':
+        mc=st.number_input('Minimum Wickets',min_value=0,value=0,step=1,key='min_wickets')
+        mb=st.number_input('Minimum Balls Bowled',min_value=0,value=0,step=1,key='min_bowled')
+    else:
+        mc=st.number_input('Minimum Runs',min_value=0,value=0,step=1,key='min_runs_'+page)
+        mb=st.number_input('Minimum Balls Faced',min_value=0,value=0,step=1,key='min_faced_'+page)
+        if page in ('Overall Impact','Player Comparison'):
+            st.caption('Innings combines batting and bowling innings; runs and balls faced refer to batting.')
+    st.caption('Empty selections include all values.')
 
-match_mode=mode.startswith('Match')
-f=common(d)
-if match_mode:
-    try:
-        m,ap=match_data()
-    except (OSError,ValueError,KeyError) as e:
-        st.error(f'Cannot read match data: {e}. Select Season & Career Impact to continue.')
-        st.stop()
-    m,ap=common(m),common(ap)
-    with st.sidebar:
-        opposition=st.multiselect('Opposition(s)',sorted(ap.Opposition.unique()))
-        venue=st.multiselect('Venue(s)',sorted(ap.Venue.unique()))
-        stage=st.selectbox('Stage',['All matches','League only','Playoffs only','Final only'])
-        innings=st.selectbox('Innings',['Both','1st innings','2nd innings'])
-        use_dates=st.checkbox('Filter by date',value=False)
-        dates=()
-        if use_dates and not ap.empty:
-            lo=pd.Timestamp(ap.Date.min()).date(); hi=pd.Timestamp(ap.Date.max()).date()
-            dates=st.date_input('Date range',value=(lo,hi),key='match_dates')
-    def match_filter(frame):
-        if opposition:frame=frame[frame.Opposition.isin(opposition)]
-        if venue:frame=frame[frame.Venue.isin(venue)]
-        if stage=='League only':frame=frame[frame.Stage.eq('League')]
-        elif stage=='Playoffs only':frame=frame[frame.Stage.ne('League')]
-        elif stage=='Final only':frame=frame[frame.Stage.eq('Final')]
-        if isinstance(dates,(tuple,list)) and len(dates)==2:
-            frame=frame[frame.Date.between(str(dates[0]),str(dates[1]))]
-        return frame
-    m,ap=match_filter(m),match_filter(ap)
-    if innings!='Both':m=m[m.Innings.eq(1 if innings.startswith('1') else 2)]
-    def get_aggregate(season_view,selected=None):
-        mm,aa=m,ap
-        if selected is not None:
-            mm=mm[mm.ID.isin(selected)];aa=aa[aa.ID.isin(selected)]
-        return conventional_aggregate(mm,aa,d,season_view)
-    st.caption('Match filters apply to conventional stats only. Matches count appearances in selected games, even if the player did not bat or bowl in the selected innings.')
-else:
-    def get_aggregate(season_view,selected=None):
-        ff=f if selected is None else f[f.ID.isin(selected)]
-        return aggregate(ff,season_view)
+f=d.copy()
+if years: f=f[f.Season.isin(years)]
+if teams: f=f[f.Team.isin(teams)]
+if players: f=f[f.Player.isin(players)]
 
-a=get_aggregate(by)
-a=a[a.Matches>=minimum]
+def get_aggregate(season_view,selected=None):
+    ff=f if selected is None else f[f.ID.isin(selected)]
+    return aggregate(ff,season_view)
+
+def qualified(frame,kind=page):
+    return apply_thresholds(frame,kind,minimum,mi,mc,mb)
+
+a=qualified(get_aggregate(by))
 
 RATE_COLS={'Average','Strike Rate','Bowling Average','Bowling SR','Economy','Balls per Boundary'}
 LOWER={'Bowling Average','Bowling SR','Economy','Balls per Boundary'}
@@ -251,63 +177,53 @@ def show_table(q,kind,key,download=True):
         st.download_button('Download CSV',display.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
 
 def leaderboard(kind,columns,default):
-    q=a.copy(); key=('match' if match_mode else 'season')+kind
-    if kind in ['Batting','Bowling']:
-        bat=kind=='Batting'; inn='Batting Innings' if bat else 'Bowling Innings'; count='Runs' if bat else 'Wickets'; balls='Balls Faced' if bat else 'Balls Bowled'
-        x,y,z=st.columns(3)
-        mi=x.number_input('Minimum innings',min_value=0,value=0,step=1,key=key+'inn')
-        mr=y.number_input('Minimum '+count.lower(),min_value=0,value=0,step=1,key=key+'count')
-        mb=z.number_input('Minimum '+balls.lower(),min_value=0,value=0,step=1,key=key+'balls')
-        q=q[(q[inn]>0)&(q[inn]>=mi)&(q[count]>=mr)&(q[balls]>=mb)]
+    q=a.copy(); key=mode+kind
     options=[c for c in columns if c not in ['Season','Player','Team','Overs','BBI'] and c in q]
-    x,y=st.columns(2)
-    sort=x.selectbox('Rank by',options,index=options.index(default),key=key+'sort',format_func=lambda c: BAT_LABELS.get(c,c) if kind=='Batting' else LABELS.get(c,c) if kind=='Bowling' else c)
-    order=y.selectbox('Order',['Highest first','Lowest first'],index=int(sort in LOWER),key=key+sort+'order')
+    sort=st.selectbox('Rank by',options,index=options.index(default),key=key+'sort',format_func=lambda c: BAT_LABELS.get(c,c) if kind=='Batting' else LABELS.get(c,c) if kind=='Bowling' else c)
     if q.empty:
         st.info('No records match these filters.');return
-    q=q.sort_values([sort,'Player'],ascending=[order=='Lowest first',True],na_position='last')
+    q=q.sort_values([sort,'Player'],ascending=[sort in LOWER,True],na_position='last')
     q=q[columns].reset_index(drop=True);q.insert(0,'Rank',q.index+1)
     st.caption(f'{len(q):,} records')
-    show_table(q,kind,key)
+    show_table(q,kind,key.replace(' ','_'))
 
-if match_mode:
-    bat_tab,bowl_tab,comparison,method=st.tabs(['Batting','Bowling','Player Comparison','Data & Methodology'])
-else:
-    bat_tab,bowl_tab,overall_tab,comparison,method=st.tabs(['Batting','Bowling','Overall Impact','Player Comparison','Data & Methodology'])
-    with overall_tab:leaderboard('Overall',OVERALL,'Total Impact')
-with bat_tab:
+if page=='Batting':
     st.subheader('Batting leaderboard')
-    leaderboard('Batting',CONV_BAT if match_mode else BAT,'Runs' if match_mode else 'Batting Impact')
-with bowl_tab:leaderboard('Bowling',CONV_BOWL if match_mode else BOWL,'Wickets' if match_mode else 'Bowling Impact')
-with comparison:
+    leaderboard('Batting',CONV_BAT if conventional else BAT,'Runs' if conventional else 'Batting Impact')
+elif page=='Bowling':
+    st.subheader('Bowling leaderboard')
+    leaderboard('Bowling',CONV_BOWL if conventional else BOWL,'Wickets' if conventional else 'Bowling Impact')
+elif page=='Overall Impact':
+    leaderboard('Overall',OVERALL,'Total Impact')
+elif page=='Player Comparison':
     options=sorted(a.Player.unique())
     names=st.multiselect('Compare players',options,default=[p for p in players if p in options],key=mode+'compare')
     if names:
         selected=d.loc[d.Player.isin(names),'ID']
-        history=get_aggregate(True,selected); career=get_aggregate(False,selected)
+        history=qualified(get_aggregate(True,selected)); career=qualified(get_aggregate(False,selected))
         metrics=['Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy']
-        if not match_mode:metrics+=['Smart Runs','Smart Wickets','Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
-        metric=st.selectbox('Metric',metrics,index=0 if match_mode else metrics.index('Total Impact'),key=mode+'metric')
+        if not conventional:metrics+=['Smart Runs','Smart Wickets','Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+        metric=st.selectbox('Metric',metrics,index=0 if conventional else metrics.index('Total Impact'),key=mode+'metric')
         if not history.empty:
             chart=history.pivot_table(index='Season',columns='Player',values=metric)
             if not chart.empty:st.line_chart(chart)
         columns=['Player','Matches','Runs','Average','Strike Rate','100s','50s','Wickets','Bowling Average','Bowling SR','Economy']
-        if not match_mode:columns+=['Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
+        if not conventional:columns+=['Batting Impact','Batting Impact/100B','Batting Impact/Innings','Bowling Impact','Bowling Impact/100B','Bowling Impact/Innings','Total Impact','Total Impact/100B','Total Impact/Innings']
         st.subheader('Combined selected seasons')
         show_table(career[columns],'Overall','careercomparison',False)
         st.subheader('Season by season')
         show_table(history[['Season']+columns].sort_values(['Player','Season']),'Overall','seasoncomparison',False)
     else:st.info('Select players to compare.')
-with method:
+if page == 'Data & Methodology':
     st.markdown('''**Sources:** ESPNcricinfo Smart Stats (supplied API export); [Cricsheet](https://cricsheet.org/) and its [Register](https://cricsheet.org/register/). Contains information from Cricsheet made available under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).
 
 **Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates use independently verified ball counts for the two audited 2026 exceptions (Rashid Khan and Suryakumar Yadav). Other unverified discrepancies remain ineligible. A zero-ball denominator is undefined and displayed as blank; it is not a data error. No missing Impact totals are replaced with invented values. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
 
-**Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. The match explorer uses recorded appearances; season view uses API match counts. Match-level Smart Stats are not available. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
+**Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. Both data views use the same season-level merged dataset and API match counts. Conventional Stats hides Smart Stats and Impact columns; ESPN Impact shows them alongside conventional statistics. Match-level filters are not offered. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
     bad=d[d['Conventional coverage']!='Matched totals']
     st.subheader('Source audit')
     rashid,surya=verified_ball_exceptions(d)
     st.caption(f'{len(bad)} source-total differences remain; {int((rashid|surya).sum())} have independently verified ball counts and do not suppress Impact rates. Official Smart Stats remain unchanged.')
     st.dataframe(bad[['Season','Player','Team','Audit note']],hide_index=True,use_container_width=True)
-    st.markdown('**Resolved in V7:** Saurabh Tiwary (2016) batted eight innings, including [0 not out from zero balls against SRH on April 26, 2016]('+TIWARY_SCORECARD+'). The missing batting appearance is now included in both data views. The official IPL conventional totals for [Rashid Khan](https://www.iplt20.com/players/a724ac97-f4c9-4964-9846-c71d606fea0e/rashid-khan/stats) (21 wickets in 2026) and [Suryakumar Yadav](https://www.iplt20.com/players/43655c81-eccb-4b7b-9f30-93d3ec933619/suryakumar-yadav/stats) (270 runs in 2026) agree with Cricsheet. Their archived API totals differ. [Rashid’s 341 legal balls](https://www.cricbuzz.com/cricket-series/9241/indian-premier-league-2026/stats?matchFormat=3&seasonSeriesId=9241&statsType=mostWickets) and [Suryakumar’s 183 balls faced](https://www.cricbuzz.com/player-match-performance/match/151845/player/7915/batting?inningsId=1) are independently confirmed, so their Impact/100 Balls and career rates are now shown. No Smart Stats or Impact values have been fabricated or changed.')
-    st.caption('Shubham Dubey (2025): the match appearance archive counts nine matches; the API counts eight. The two views use their respective source counts.')
+    st.markdown('**Resolved in V7:** Saurabh Tiwary (2016) batted eight innings, including [0 not out from zero balls against SRH on April 26, 2016]('+TIWARY_SCORECARD+'). The missing batting appearance is included in the season data used by both views. The official IPL conventional totals for [Rashid Khan](https://www.iplt20.com/players/a724ac97-f4c9-4964-9846-c71d606fea0e/rashid-khan/stats) (21 wickets in 2026) and [Suryakumar Yadav](https://www.iplt20.com/players/43655c81-eccb-4b7b-9f30-93d3ec933619/suryakumar-yadav/stats) (270 runs in 2026) agree with Cricsheet. Their archived API totals differ. [Rashid’s 341 legal balls](https://www.cricbuzz.com/cricket-series/9241/indian-premier-league-2026/stats?matchFormat=3&seasonSeriesId=9241&statsType=mostWickets) and [Suryakumar’s 183 balls faced](https://www.cricbuzz.com/player-match-performance/match/151845/player/7915/batting?inningsId=1) are independently confirmed, so their Impact/100 Balls and career rates are now shown. No Smart Stats or Impact values have been fabricated or changed.')
+    st.caption('Shubham Dubey (2025): the match appearance archive counts nine matches; the API counts eight. Both views use the API match count; the archive appearance count remains a documented difference.')
