@@ -104,8 +104,6 @@ import streamlit as st
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
-st.caption('Version 11 · Dedicated ESPN Impact view')
-st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
 def season_data():
@@ -219,9 +217,30 @@ elif page=='Player Comparison':
         show_table(history[['Season']+columns].sort_values(['Player','Season']),'Overall','seasoncomparison',False)
     else:st.info('Select players to compare.')
 if page == 'Data & Methodology':
-    st.markdown('''**Sources:** ESPNcricinfo Smart Stats (supplied API export); [Cricsheet](https://cricsheet.org/) and its [Register](https://cricsheet.org/register/). Contains information from Cricsheet made available under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).
+    st.markdown("""### ESPN Impact Metrics
 
-**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Total Impact is displayed without a combined batting-and-bowling rate. Per-100-ball rates use independently verified ball counts for the two audited 2026 exceptions (Rashid Khan and Suryakumar Yadav). Other unverified discrepancies remain ineligible. A zero-ball denominator is undefined and displayed as blank; it is not a data error. No missing Impact totals are replaced with invented values. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
+ESPN Smart Stats evaluate performances in context, accounting for match pressure, opposition quality and playing conditions. Higher Smart Stats and Impact values generally indicate more valuable contributions.
 
-**Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. Both data views use the same season-level merged dataset and API match counts. Conventional Stats displays traditional performance statistics; ESPN Impact displays matches, innings, Smart Runs/Wickets and Impact only. Conventional runs, wickets and balls remain available internally for thresholds and rate calculations. Match-level filters are not offered. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
-    st.caption('Data note: The missing 2016 Tiwary innings was corrected from the scorecard. Two archived 2026 API totals differ from official IPL totals (Suryakumar Yadav: 269 vs 270 runs; Rashid Khan: 20 vs 21 wickets). Conventional statistics use the corrected totals; Impact rates use verified ball counts. Original Smart Stats remain unchanged. Both views use API match counts, including Shubham Dubey (2025: eight API matches versus nine archived appearances).')
+**Smart Runs:** Context-adjusted runs that reflect the value of a batter's scoring. A run scored in a difficult situation may be worth more than a run scored in easier circumstances.
+
+**Smart Wickets:** Context-adjusted wickets that reflect the quality of the dismissed batter and the importance of the dismissal in the match situation.
+
+**Batting Impact:** Measures the value of a batting performance, considering runs, scoring rate and the pressure under which the innings was played.
+
+**Bowling Impact:** Measures the value of a bowling performance, considering wickets, run prevention and the match situation.
+
+**Total Impact:** Batting Impact + Bowling Impact. Small differences may occur due to rounding.
+
+### Derived Impact Metrics
+
+| Metric | Calculation |
+|---|---|
+| Batting Impact/Innings | Batting Impact ÷ batting innings |
+| Bowling Impact/Innings | Bowling Impact ÷ bowling innings |
+| Batting Impact/100 Balls | (Batting Impact ÷ balls faced) × 100 |
+| Bowling Impact/100 Balls | (Bowling Impact ÷ legal balls bowled) × 100 |
+
+Per-innings and per-100-ball figures are derived metrics, not official ESPN Smart Stats. For multiple seasons, rates are calculated from combined totals rather than averaging season rates. Rates with zero or unavailable denominators are left blank. Negative Impact values are retained.
+""")
+
+st.caption('Contains modified statistics derived from [Cricsheet](https://cricsheet.org/) under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).')
