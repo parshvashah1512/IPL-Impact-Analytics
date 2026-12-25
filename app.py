@@ -1,4 +1,4 @@
-# IPL Impact Analytics V7 — self-contained application
+# IPL Impact Analytics V8 — self-contained application
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -25,7 +25,22 @@ def reconcile_season(d):
     d.loc[mask,'Not Outs']=1
     d.loc[mask,'Conventional coverage']='Matched totals'
     d.loc[mask,'Audit note']='Scorecard correction: 0 not out (0 balls), 26 April 2016 vs SRH; eight innings, seven dismissals.'
+    # These are differences in the archived API's conventional totals, not
+    # missing ball counts. Independent published statistics confirm the counts.
+    rashid, surya = verified_ball_exceptions(d)
+    d.loc[rashid,'Audit note']='Verified denominator: 341 legal balls and 21 wickets (official IPL / Cricbuzz); API has 20 wickets. Original impact unchanged; per-ball rate uses verified balls.'
+    d.loc[surya,'Audit note']='Verified denominator: 183 balls and 270 runs (Cricbuzz / official IPL); API has 269 runs. Original impact unchanged; per-ball rate uses verified balls.'
     return d
+
+def verified_ball_exceptions(d):
+    # Limit exceptions to the exact audited records, not all mismatches.
+    rashid=(d.Season.eq(2026)&d.ID.eq(793463)&d.Team.eq('GT')&
+            d.wickets.eq(20)&d.Wickets.eq(21)&d['Balls Bowled'].eq(341)&
+            d['Runs Conceded'].eq(516)&d.bowledInnings.eq(17)&d['Bowling Innings'].eq(17))
+    surya=(d.Season.eq(2026)&d.ID.eq(446507)&d.Team.eq('MI')&
+           d.runs.eq(269)&d.Runs.eq(270)&d['Balls Faced'].eq(183)&
+           d.battedInnings.eq(13)&d['Batting Innings'].eq(13))
+    return rashid,surya
 
 def load():
     d=reconcile_season(pd.read_csv(ROOT/'season_stats.csv'))
@@ -57,6 +72,10 @@ def aggregate(d,by_season=False):
     # Check each discipline separately: a bowling discrepancy should not hide a valid batting rate.
     bat_bad=(d['runs'].fillna(0).ne(d['Runs'].fillna(0))|d['battedInnings'].fillna(0).ne(d['Batting Innings'].fillna(0)))
     bowl_bad=(d['wickets'].fillna(0).ne(d['Wickets'].fillna(0))|d['bowledInnings'].fillna(0).ne(d['Bowling Innings'].fillna(0)))
+    rashid,surya=verified_ball_exceptions(d)
+    # Allow only verified denominators despite a run/wicket discrepancy.
+    bat_bad=bat_bad & ~surya
+    bowl_bad=bowl_bad & ~rashid
     flags=d[keys].assign(bat_bad=bat_bad,bowl_bad=bowl_bad).groupby(keys,dropna=False)[['bat_bad','bowl_bad']].any().reset_index()
     t=t.merge(flags,on=keys,how='left',validate='one_to_one')
     t['Batting Impact/100B']=(100*div(t['Batting Impact'],t['Balls Faced'])).where(~t.bat_bad)
@@ -129,7 +148,7 @@ import streamlit as st
 
 st.set_page_config(page_title='IPL Impact Analytics', layout='wide')
 st.title('IPL Impact Analytics')
-st.caption('Version 7 · Updated batting & bowling leaderboards')
+st.caption('Version 8 · Verified Impact rates')
 st.caption('2008–2026 · ESPNcricinfo Smart Stats and Cricsheet conventional statistics')
 
 @st.cache_data
@@ -222,7 +241,7 @@ def show_table(q,kind,key,download=True):
     for col in q:
         label=labels.get(col,col)
         if col in RATE_COLS or 'Impact' in col or col.startswith('Smart'):
-            cfg[label]=st.column_config.NumberColumn(label,format='%.2f')
+            cfg[label]=st.column_config.NumberColumn(label,format='%.2f',help=('Calculated from the supplied Impact total and verified balls or innings. A blank means undefined or unavailable, not zero.' if 'Impact/' in col else None))
         elif pd.api.types.is_numeric_dtype(q[col]):
             cfg[label]=st.column_config.NumberColumn(label,format='%d')
         else:
@@ -282,12 +301,13 @@ with comparison:
 with method:
     st.markdown('''**Sources:** ESPNcricinfo Smart Stats (supplied API export); [Cricsheet](https://cricsheet.org/) and its [Register](https://cricsheet.org/register/). Contains information from Cricsheet made available under the [ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).
 
-**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates are blank when the corresponding discipline has an unresolved source discrepancy or zero balls. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
+**Smart Runs / Smart Wickets:** context-weighted runs and wickets from ESPNcricinfo. They are not actual runs/wickets. Impact values are the supplied totals; per-innings rates use API innings counts. Impact/100B is 100 × Impact divided by balls faced (batting) or legal balls bowled (bowling), using Cricsheet denominators. Overall rates divide Total Impact by combined batting and bowling balls or innings, counting each discipline separately. Per-100-ball rates use independently verified ball counts for the two audited 2026 exceptions (Rashid Khan and Suryakumar Yadav). Other unverified discrepancies remain ineligible. A zero-ball denominator is undefined and displayed as blank; it is not a data error. No missing Impact totals are replaced with invented values. These rates are derived, not official ESPNcricinfo metrics. Total Impact may differ slightly from summed components due to source rounding.
 
 **Conventional statistics:** calculated from normal innings, excluding super overs and the abandoned/replayed PBKS–DC game (May 8, 2025). Career averages and strike rates use summed numerators and denominators. Overs use cricket notation. Undefined rates appear blank. Highest score and best bowling use the best individual innings, not sums. The match explorer uses recorded appearances; season view uses API match counts. Match-level Smart Stats are not available. No API calls are made. Keep the app and repository private until redistribution permission is confirmed.''')
     bad=d[d['Conventional coverage']!='Matched totals']
     st.subheader('Source audit')
-    st.caption(f'{len(bad)} unresolved player-season differences; official Smart Stats remain unchanged.')
+    rashid,surya=verified_ball_exceptions(d)
+    st.caption(f'{len(bad)} source-total differences remain; {int((rashid|surya).sum())} have independently verified ball counts and do not suppress Impact rates. Official Smart Stats remain unchanged.')
     st.dataframe(bad[['Season','Player','Team','Audit note']],hide_index=True,use_container_width=True)
-    st.markdown('**Resolved in V7:** Saurabh Tiwary (2016) batted eight innings, including [0 not out from zero balls against SRH on April 26, 2016]('+TIWARY_SCORECARD+'). The missing batting appearance is now included in both data views. The official IPL conventional totals for [Rashid Khan](https://www.iplt20.com/players/a724ac97-f4c9-4964-9846-c71d606fea0e/rashid-khan/stats) (21 wickets in 2026) and [Suryakumar Yadav](https://www.iplt20.com/players/43655c81-eccb-4b7b-9f30-93d3ec933619/suryakumar-yadav/stats) (270 runs in 2026) agree with Cricsheet. Their archived API totals differ; no Smart Stats or Impact values have been fabricated or changed.')
+    st.markdown('**Resolved in V7:** Saurabh Tiwary (2016) batted eight innings, including [0 not out from zero balls against SRH on April 26, 2016]('+TIWARY_SCORECARD+'). The missing batting appearance is now included in both data views. The official IPL conventional totals for [Rashid Khan](https://www.iplt20.com/players/a724ac97-f4c9-4964-9846-c71d606fea0e/rashid-khan/stats) (21 wickets in 2026) and [Suryakumar Yadav](https://www.iplt20.com/players/43655c81-eccb-4b7b-9f30-93d3ec933619/suryakumar-yadav/stats) (270 runs in 2026) agree with Cricsheet. Their archived API totals differ. [Rashid’s 341 legal balls](https://www.cricbuzz.com/cricket-series/9241/indian-premier-league-2026/stats?matchFormat=3&seasonSeriesId=9241&statsType=mostWickets) and [Suryakumar’s 183 balls faced](https://www.cricbuzz.com/player-match-performance/match/151845/player/7915/batting?inningsId=1) are independently confirmed, so their Impact/100 Balls and career rates are now shown. No Smart Stats or Impact values have been fabricated or changed.')
     st.caption('Shubham Dubey (2025): the match appearance archive counts nine matches; the API counts eight. The two views use their respective source counts.')
