@@ -1,4 +1,4 @@
-# IPL Impact Analytics V11 — self-contained application
+# IPL Impact Analytics V14 — self-contained application
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -219,34 +219,28 @@ elif page=='Player Comparison':
 if page == 'Data & Methodology':
     st.markdown("""### Data Sources
 
-- **Conventional Stats:** Data derived from [Cricsheet](https://cricsheet.org/) ([ODC-BY 1.0](https://opendatacommons.org/licenses/by/1-0/)). Player identifiers from the [Cricsheet Register](https://cricsheet.org/register/).
-- **Impact & Smart Stats:** ESPNcricinfo (supplied API export).
+- Conventional Stats: [Cricsheet](https://cricsheet.org/) ([ODC-BY 1.0](https://opendatacommons.org/licenses/by/1-0/)). Player IDs: [Cricsheet Register](https://cricsheet.org/register/).
+- Impact & Smart Stats: ESPNcricinfo.
 
-### ESPN Impact Metrics
+### Metrics
 
-ESPN Smart Stats evaluate performances in context, accounting for match pressure, opposition quality and playing conditions. Higher Smart Stats and Impact values generally indicate more valuable contributions.
+- **Conventional Stats** — Runs, wickets, average, strike rate, economy, etc., calculated from Cricsheet.
+- **Smart Runs** — Runs adjusted for how difficult or valuable the scoring was.
+- **Smart Wickets** — Wickets adjusted for batter quality and match situation.
+- **Batting Impact** — How valuable a batting performance was.
+- **Bowling Impact** — How valuable a bowling performance was.
+- **Total Impact** — Batting Impact + Bowling Impact.
 
-**Smart Runs:** Context-adjusted runs that reflect the value of a batter's scoring. A run scored in a difficult situation may be worth more than a run scored in easier circumstances.
+### Derived metrics
 
-**Smart Wickets:** Context-adjusted wickets that reflect the quality of the dismissed batter and the importance of the dismissal in the match situation.
+- **Impact/Innings** = Impact ÷ Innings
+- **Impact/100 Balls** = (Impact ÷ Balls) × 100
 
-**Batting Impact:** Measures the value of a batting performance, considering runs, scoring rate and the pressure under which the innings was played.
+### Data note
 
-**Bowling Impact:** Measures the value of a bowling performance, considering wickets, run prevention and the match situation.
+- Suryakumar Yadav — 269 vs 270 runs.
+- Rashid Khan — 20 vs 21 wickets.
+- ESPN's original Impact and Smart Stats remain unchanged.
 
-**Total Impact:** Batting Impact + Bowling Impact. Small differences may occur due to rounding.
-
-### Derived Impact Metrics
-
-| Metric | Calculation |
-|---|---|
-| Batting Impact/Innings | Batting Impact ÷ batting innings |
-| Bowling Impact/Innings | Bowling Impact ÷ bowling innings |
-| Batting Impact/100 Balls | (Batting Impact ÷ balls faced) × 100 |
-| Bowling Impact/100 Balls | (Bowling Impact ÷ legal balls bowled) × 100 |
-
-Per-innings and per-100-ball figures are derived metrics, not official ESPN Smart Stats. For multiple seasons, rates are calculated from combined totals rather than averaging season rates. Rates with zero or unavailable denominators are left blank. Negative Impact values are retained.
+Small differences in Total Impact may occur due to source rounding. Public redistribution of Smart Stats requires appropriate permission.
 """)
-
-
-    st.caption('Data note: Conventional totals and ball counts use the corrected Cricsheet data. Two 2026 API totals differ from official IPL totals (Suryakumar Yadav: 269 vs 270 runs; Rashid Khan: 20 vs 21 wickets). Original ESPNcricinfo Smart Stats and Impact figures are unchanged. Public redistribution of Smart Stats requires appropriate permission.')
