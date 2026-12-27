@@ -223,7 +223,10 @@ def show_table(q,kind,key,download=True):
             cfg[label]=st.column_config.NumberColumn(label,format='%d')
         else:
             cfg[label]=st.column_config.TextColumn(label)
-    st.dataframe(display,hide_index=True,column_config=cfg,use_container_width=True,height=600)
+    # Fit short tables to their content; cap long tables to keep scrolling usable.
+    table_height=min(600, 50 + 35 * len(display))
+    st.dataframe(display,hide_index=True,column_config=cfg,use_container_width=True,
+                 height=table_height)
     if download:
         st.download_button('Download CSV',display.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
 
