@@ -2,6 +2,7 @@
 from pathlib import Path
 import pandas as pd
 import numpy as np
+from textwrap import dedent
 ROOT=Path(__file__).parent
 SUM_COLS=['matches','runs','wickets','battedInnings','bowledInnings','smartRuns','smartWickets','battingImpact','bowlingImpact','totalImpact','Runs','Balls Faced','Batting Dots','4s','6s','Dismissals','Batting Innings','Not Outs','100s','50s','Ducks','Balls Bowled','Runs Conceded','Bowling Dots','4s Conceded','6s Conceded','Wides','No Balls','Wickets','Bowling Innings','3W','4W','5W','Maidens']
 RENAME={'matches':'Matches','runs':'ESPN Runs','wickets':'ESPN Wickets','battedInnings':'ESPN Batting Innings','bowledInnings':'ESPN Bowling Innings','smartRuns':'Smart Runs','smartWickets':'Smart Wickets','battingImpact':'Batting Impact','bowlingImpact':'Bowling Impact','totalImpact':'Total Impact'}
@@ -13,7 +14,7 @@ OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings',
 # Display-only schemas: conventional inputs remain available for calculations and filters.
 IMPACT_BAT=['Player','Team','Season','Matches','Batting Innings','Smart Runs','Batting Impact','Batting Impact/Innings','Batting Impact/100B']
 IMPACT_BOWL=['Player','Team','Season','Matches','Bowling Innings','Smart Wickets','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B']
-IMPACT_OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings','Smart Runs','Smart Wickets','Batting Impact','Batting Impact/Innings','Batting Impact/100B','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B','Total Impact']
+IMPACT_OVERALL=['Player','Team','Season','Matches','Batting Innings','Bowling Innings','Smart Runs','Smart Wickets','Batting Impact','Batting Impact/Innings','Batting Impact/100B','Bowling Impact','Bowling Impact/Innings','Bowling Impact/100B','Total Impact','Total Impact/Innings','Total Impact/100B']
 TIWARY_SCORECARD = 'https://www.cricbuzz.com/live-cricket-scorecard/16410/srh-vs-rps-22nd-match-indian-premier-league-2016'
 
 def reconcile_season(d):
@@ -230,6 +231,33 @@ def show_table(q,kind,key,download=True):
     if download:
         st.download_button('Download CSV',display.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
 
+def show_peak_table(frame):
+    # A native HTML table has no placeholder grid rows. Let wide tables scroll
+    # horizontally without setting a fixed height.
+    display=frame.rename(columns={'Total Impact/100B':'Total Impact/100 Balls',
+                                  'Batting Impact/100B':'Batting Impact/100 Balls',
+                                  'Bowling Impact/100B':'Bowling Impact/100 Balls'})
+    integer_cols={'Start season','End season','Seasons played','Matches',
+                  'Batting Innings','Bowling Innings','Runs','Wickets','100s','50s'}
+    formatters={}
+    for col in display:
+        if pd.api.types.is_numeric_dtype(display[col]):
+            formatters[col]=(lambda v: f'{v:,.0f}') if col in integer_cols else (lambda v: f'{v:,.2f}')
+    html=display.to_html(index=False,escape=True,na_rep='—',formatters=formatters,border=0)
+    css="""
+    <style>
+    .impact-peaks {overflow-x:auto; width:100%; margin:0.5rem 0;}
+    .impact-peaks table {border-collapse:collapse; width:max-content; min-width:100%;
+                          color:inherit; font-size:0.9rem;}
+    .impact-peaks th, .impact-peaks td {padding:0.55rem 0.75rem; text-align:right;
+                                       white-space:nowrap; border-bottom:1px solid rgba(128,128,128,0.3);}
+    .impact-peaks th {background:rgba(128,128,128,0.12); font-weight:600;}
+    .impact-peaks th:first-child, .impact-peaks td:first-child {text-align:left;}
+    </style>
+    """
+    st.markdown(dedent(css) + '<div class="impact-peaks">' + html + "</div>",
+                unsafe_allow_html=True)
+
 def leaderboard(kind,columns,default):
     q=a.copy(); key=mode+kind
     options=[c for c in columns if c not in ['Season','Player','Team','Overs','BBI'] and c in q]
@@ -332,9 +360,13 @@ elif page=='Player Comparison':
                 extra+=['Smart Runs','Smart Wickets','Batting Impact','Bowling Impact',
                         'Total Impact','Batting Impact/Innings','Bowling Impact/Innings',
                         'Total Impact/100B']
-            cols=list(dict.fromkeys(['Player','Start season','End season','Seasons played',
-                                     peak_metric]+extra))
-            show_table(peaks[[c for c in cols if c in peaks]],'Overall','rollingpeaks')
+            priority=([] if conventional else ['Total Impact','Total Impact/Innings','Total Impact/100B'])
+            cols=list(dict.fromkeys(['Player','Start season','End season','Seasons played']+
+                                     priority+[peak_metric]+extra))
+            peak_display=peaks[[c for c in cols if c in peaks]]
+            show_peak_table(peak_display)
+            st.download_button('Download peak statistics',peak_display.to_csv(index=False).encode(),
+                               file_name='rollingpeaks.csv',mime='text/csv',key='peak_download')
             st.caption('A window spans consecutive calendar years. By default, the player must '
                        'appear in every year. Lower the minimum to allow gaps. Rates are '
                        'calculated from combined totals. Lower bowling averages, strike rates '
