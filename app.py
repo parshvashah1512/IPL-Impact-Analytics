@@ -231,31 +231,34 @@ def show_table(q,kind,key,download=True):
     if download:
         st.download_button('Download CSV',display.to_csv(index=False).encode(),file_name=key+'.csv',mime='text/csv',key=key+'download')
 
-def show_peak_table(frame):
+def show_compact_table(frame):
     # A native HTML table has no placeholder grid rows. Let wide tables scroll
     # horizontally without setting a fixed height.
     display=frame.rename(columns={'Total Impact/100B':'Total Impact/100 Balls',
                                   'Batting Impact/100B':'Batting Impact/100 Balls',
                                   'Bowling Impact/100B':'Bowling Impact/100 Balls'})
-    integer_cols={'Start season','End season','Seasons played','Matches',
+    integer_cols={'Season','Start season','End season','Seasons played','Matches',
                   'Batting Innings','Bowling Innings','Runs','Wickets','100s','50s'}
     formatters={}
     for col in display:
         if pd.api.types.is_numeric_dtype(display[col]):
-            formatters[col]=(lambda v: f'{v:,.0f}') if col in integer_cols else (lambda v: f'{v:,.2f}')
+            if col in {'Season','Start season','End season'}:
+                formatters[col]=lambda v: f'{v:.0f}'
+            else:
+                formatters[col]=(lambda v: f'{v:,.0f}') if col in integer_cols else (lambda v: f'{v:,.2f}')
     html=display.to_html(index=False,escape=True,na_rep='—',formatters=formatters,border=0)
     css="""
     <style>
-    .impact-peaks {overflow-x:auto; width:100%; margin:0.5rem 0;}
-    .impact-peaks table {border-collapse:collapse; width:max-content; min-width:100%;
+    .impact-table {overflow-x:auto; width:100%; margin:0.5rem 0;}
+    .impact-table table {border-collapse:collapse; width:max-content; min-width:100%;
                           color:inherit; font-size:0.9rem;}
-    .impact-peaks th, .impact-peaks td {padding:0.55rem 0.75rem; text-align:right;
+    .impact-table th, .impact-table td {padding:0.55rem 0.75rem; text-align:right;
                                        white-space:nowrap; border-bottom:1px solid rgba(128,128,128,0.3);}
-    .impact-peaks th {background:rgba(128,128,128,0.12); font-weight:600;}
-    .impact-peaks th:first-child, .impact-peaks td:first-child {text-align:left;}
+    .impact-table th {background:rgba(128,128,128,0.12); font-weight:600;}
+    .impact-table th:first-child, .impact-table td:first-child {text-align:left;}
     </style>
     """
-    st.markdown(dedent(css) + '<div class="impact-peaks">' + html + "</div>",
+    st.markdown(dedent(css) + '<div class="impact-table">' + html + "</div>",
                 unsafe_allow_html=True)
 
 def leaderboard(kind,columns,default):
@@ -306,7 +309,10 @@ elif page=='Player Comparison':
                   'Average','Strike Rate','100s','50s','Wickets','Bowling Average',
                   'Bowling SR','Economy'] if conventional else
                  [c for c in IMPACT_OVERALL if c!='Season'])
-        show_table(career[columns],'Overall','careercomparison',False)
+        if not conventional:
+            priority=['Player','Team','Total Impact','Total Impact/Innings','Total Impact/100B']
+            columns=list(dict.fromkeys(priority+columns))
+        show_compact_table(career[columns])
 
         st.subheader('Season by season')
         st.caption('Each line represents one selected player. Seasons without a recorded value are left blank.')
@@ -323,8 +329,8 @@ elif page=='Player Comparison':
         else:
             st.info('No season values are available for this metric and selection. Try another metric.')
         season_cols=['Season']+columns
-        show_table(history[season_cols].sort_values(['Player','Season']),
-                   'Overall','seasoncomparison',False)
+        season_display=history[season_cols].sort_values(['Player','Season'])
+        show_compact_table(season_display)
 
         st.subheader('Rolling peaks')
         st.caption('Compare each player’s best consecutive calendar-season window. '
@@ -364,7 +370,7 @@ elif page=='Player Comparison':
             cols=list(dict.fromkeys(['Player','Start season','End season','Seasons played']+
                                      priority+[peak_metric]+extra))
             peak_display=peaks[[c for c in cols if c in peaks]]
-            show_peak_table(peak_display)
+            show_compact_table(peak_display)
             st.download_button('Download peak statistics',peak_display.to_csv(index=False).encode(),
                                file_name='rollingpeaks.csv',mime='text/csv',key='peak_download')
             st.caption('A window spans consecutive calendar years. By default, the player must '
