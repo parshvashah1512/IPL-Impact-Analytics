@@ -326,7 +326,9 @@ elif page=='Player Comparison':
             wide=chart.pivot(index='Season',columns='Player',values=metric)
             # Explicit columns prevent unrelated players appearing in the chart.
             wide=wide.reindex(columns=[n for n in names if n in wide.columns])
-            wide.index=wide.index.astype(int)
+            # Treat seasons as labels to prevent numeric formatting such as 2,016.
+            wide.index=wide.index.astype(int).astype(str)
+            wide.index.name='Season'
             st.line_chart(wide)
         else:
             st.info('No season values are available for this metric and selection. Try another metric.')
