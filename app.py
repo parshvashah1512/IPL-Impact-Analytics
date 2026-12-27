@@ -237,12 +237,12 @@ def show_compact_table(frame):
     display=frame.rename(columns={'Total Impact/100B':'Total Impact/100 Balls',
                                   'Batting Impact/100B':'Batting Impact/100 Balls',
                                   'Bowling Impact/100B':'Bowling Impact/100 Balls'})
-    integer_cols={'Season','Start season','End season','Seasons played','Matches',
+    integer_cols={'Season','Start Season','End Season','Seasons Played','Matches',
                   'Batting Innings','Bowling Innings','Runs','Wickets','100s','50s'}
     formatters={}
     for col in display:
         if pd.api.types.is_numeric_dtype(display[col]):
-            if col in {'Season','Start season','End season'}:
+            if col in {'Season','Start Season','End Season'}:
                 formatters[col]=lambda v: f'{v:.0f}'
             else:
                 formatters[col]=(lambda v: f'{v:,.0f}') if col in integer_cols else (lambda v: f'{v:,.2f}')
@@ -282,6 +282,7 @@ elif page=='Overall Impact':
     leaderboard('Overall',IMPACT_OVERALL,'Total Impact')
 elif page=='Player Comparison':
     st.subheader('Player Comparison')
+    st.caption('Compare selected players across their qualifying peak windows.')
     # Compare only explicitly selected players. The sidebar player filter limits
     # the choices, and the leaderboard View setting does not affect this page.
     options=sorted(f.Player.dropna().unique())
@@ -314,8 +315,9 @@ elif page=='Player Comparison':
             columns=list(dict.fromkeys(priority+columns))
         show_compact_table(career[columns])
 
-        st.subheader('Season by season')
-        st.caption('Each line represents one selected player. Seasons without a recorded value are left blank.')
+        st.subheader('Season-by-Season Analysis')
+        st.caption('Track each selected player’s performance across individual seasons. '
+                   'Seasons with no recorded data are left blank.')
         chart=history.loc[:,['Season','Player',metric]].copy()
         chart[metric]=pd.to_numeric(chart[metric],errors='coerce')
         chart['Season']=pd.to_numeric(chart['Season'],errors='coerce')
@@ -332,9 +334,9 @@ elif page=='Player Comparison':
         season_display=history[season_cols].sort_values(['Player','Season'])
         show_compact_table(season_display)
 
-        st.subheader('Rolling peaks')
-        st.caption('Compare each player’s best consecutive calendar-season window. '
-                   'Statistics are recalculated from the seasons in that window.')
+        st.subheader('Rolling Peaks')
+        st.caption('Analyse players’ best performances across consecutive calendar seasons. '
+                   'Statistics are calculated using the combined totals from each qualifying window.')
         peak_metrics=(['Runs','Average','Strike Rate','100s','50s','Wickets',
                        'Bowling Average','Bowling SR','Economy'] if conventional else
                       ['Total Impact','Batting Impact','Bowling Impact','Smart Runs',
@@ -343,18 +345,18 @@ elif page=='Player Comparison':
                        'Total Impact/Innings','Runs','Average','Strike Rate','Wickets',
                        'Bowling Average','Bowling SR','Economy'])
         peak_metrics=[m for m in peak_metrics if m in history]
-        peak_metric=st.selectbox('Peak metric',peak_metrics,key=mode+'peak_metric',
+        peak_metric=st.selectbox('Peak Metric',peak_metrics,key=mode+'peak_metric',
                                  format_func=lambda m:m.replace('/100B','/100 Balls'))
         season_years=pd.to_numeric(raw['Season'],errors='coerce').dropna()
         max_window=max(1,int(season_years.max()-season_years.min()+1)) if not season_years.empty else 1
-        peak_years=st.selectbox('Peak window (years)',list(range(1,max_window+1)),
+        peak_years=st.selectbox('Window Length (Years)',list(range(1,max_window+1)),
                                 index=min(2,max_window-1),key='peak_years_'+str(max_window))
-        min_active=st.number_input('Minimum seasons played in window',min_value=1,
+        min_active=st.number_input('Minimum Seasons Played',min_value=1,
                                    max_value=int(peak_years),value=int(peak_years),step=1,
                                    key='peak_active_'+str(peak_years))
-        min_match=st.number_input('Minimum matches in window',min_value=0,value=0,step=1,
+        min_match=st.number_input('Minimum Matches Played',min_value=0,value=0,step=1,
                                   key='peak_min_matches')
-        all_windows=st.checkbox('Show all qualifying windows',value=False,key='peak_all')
+        all_windows=st.checkbox('Show All Qualifying Windows',value=False,key='peak_all')
         peaks=rolling_peaks(raw,history,peak_metric,int(peak_years),int(min_active),
                             int(min_match),all_windows)
         if peaks.empty:
@@ -369,14 +371,18 @@ elif page=='Player Comparison':
             priority=([] if conventional else ['Total Impact','Total Impact/Innings','Total Impact/100B'])
             cols=list(dict.fromkeys(['Player','Start season','End season','Seasons played']+
                                      priority+[peak_metric]+extra))
-            peak_display=peaks[[c for c in cols if c in peaks]]
+            peak_display=peaks[[c for c in cols if c in peaks]].rename(
+                columns={'Start season':'Start Season','End season':'End Season',
+                         'Seasons played':'Seasons Played'})
             show_compact_table(peak_display)
             st.download_button('Download peak statistics',peak_display.to_csv(index=False).encode(),
                                file_name='rollingpeaks.csv',mime='text/csv',key='peak_download')
-            st.caption('A window spans consecutive calendar years. By default, the player must '
-                       'appear in every year. Lower the minimum to allow gaps. Rates are '
-                       'calculated from combined totals. Lower bowling averages, strike rates '
-                       'and economies rank first.')
+        st.markdown("""
+- Each window covers consecutive calendar years.
+- By default, players must feature in every season within the window. Lower the minimum seasons requirement to allow gaps.
+- Batting and bowling rates are calculated from combined statistics across the window.
+- Lower bowling averages and economy rates rank higher.
+""")
 if page == 'Data & Methodology':
     st.markdown("""### Data Sources
 
