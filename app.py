@@ -282,7 +282,7 @@ elif page=='Overall Impact':
     leaderboard('Overall',IMPACT_OVERALL,'Total Impact')
 elif page=='Player Comparison':
     st.subheader('Player Comparison')
-    st.caption('Compare selected players across their qualifying peak windows.')
+    st.caption('Compare selected players using overall statistics, season-by-season analysis and rolling peaks.')
     # Compare only explicitly selected players. The sidebar player filter limits
     # the choices, and the leaderboard View setting does not affect this page.
     options=sorted(f.Player.dropna().unique())
